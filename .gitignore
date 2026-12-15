@@ -23,3 +23,7 @@ tmp/
 .claude/worktrees/
 .claude/settings.local.json
 # end secret-hygiene block
+# build output
+dist/
+artifact.tar.gz
+node_modules/

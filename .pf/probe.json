@@ -1,5 +1,5 @@
 {
-  "url": "https://example.invalid/health",
+  "url": "https://bpract-labs.github.io/test-repo-lab/build.json",
   "expect_path": "build.sha",
   "expect_value": "{sha}"
 }

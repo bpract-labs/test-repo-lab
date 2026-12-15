@@ -1,12 +1,11 @@
 # Protected paths: a change here needs the owner's review before it can merge (CONTRACT 5.C).
-# Replace OWNER_PLACEHOLDER (an invalid handle on purpose, so the file protects nothing until it is replaced) with the GitHub login (or team) of the project owner when the repo is created from this template
-# (scripts/project-flow/new-project-repo.sh does it). The default branch ruleset requires code owner review.
-/.pf/ @OWNER_PLACEHOLDER
-/.github/ @OWNER_PLACEHOLDER
-/scripts/ @OWNER_PLACEHOLDER
-/CODEOWNERS @OWNER_PLACEHOLDER
-/DEPLOY-TRUTH.md @OWNER_PLACEHOLDER
-package-lock.json @OWNER_PLACEHOLDER
-pnpm-lock.yaml @OWNER_PLACEHOLDER
-yarn.lock @OWNER_PLACEHOLDER
-/migrations/ @OWNER_PLACEHOLDER
+# The default branch ruleset requires code owner review.
+/.pf/ @bpract-labs
+/.github/ @bpract-labs
+/scripts/ @bpract-labs
+/CODEOWNERS @bpract-labs
+/DEPLOY-TRUTH.md @bpract-labs
+package-lock.json @bpract-labs
+pnpm-lock.yaml @bpract-labs
+yarn.lock @bpract-labs
+/migrations/ @bpract-labs
