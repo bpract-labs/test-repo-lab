@@ -109,7 +109,8 @@ jobs:
         run: |
           python trusted/scripts/pf-report.py refused --deploy-id "$PF_DEPLOY_ID" --code "${PF_REFUSAL_CODE:-other}" --message "$PF_REFUSAL_REASON"
 
-  # Step 6: the deploy itself, in the GitHub Environment named like the target (its secrets are the host credentials). No deploy key here.
+  # Step 6: the deploy itself, in the GitHub Environment named like the target. The host is GitHub Pages (branch gh-pages), so the host
+  # credential is the job token. No deploy key here.
   deploy:
     needs: verify
     # I38: a re-run of failed jobs would reuse the verify answer of the first attempt and ship an old approval again with nobody asking One.
@@ -119,7 +120,7 @@ jobs:
     timeout-minutes: 30
     environment: ${{ needs.verify.outputs.target }}
     permissions:
-      contents: read
+      contents: write   # pushes the site to the branch gh-pages (GitHub Pages); the default branch is protected by the ruleset
       actions: read
     steps:
       - name: Trusted checkout (default branch head)
@@ -141,6 +142,7 @@ jobs:
           PF_TARGET: ${{ needs.verify.outputs.target }}
           PF_KIND: ${{ needs.verify.outputs.kind }}
           PF_SHA: ${{ inputs.sha }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: bash trusted/scripts/pf-deploy-apply.sh "$RUNNER_TEMP/pf/site" "$PF_TARGET" "$PF_KIND" "$PF_SHA"
 
   # I38: the plain message for a re-run. One refuses it too (deploy_verify_used); this makes the owner see why nothing shipped.

@@ -1,5 +1,5 @@
-# CI stub, red on purpose until replaced. Replace the placeholder steps with the project's real build, tests and gates.
-# Every gate must print its denominator (see scripts/gate.sh).
+# CI: hygiene, the project's tests (the same scripts/verify.sh the One worker runs, with its denominator) and the build of the site.
+# Every gate must print its denominator (see scripts/gate.sh). A project with no tests, or nothing to build, is red: that is honest.
 name: ci
 on:
   pull_request:
@@ -18,11 +18,7 @@ jobs:
           test "$(git config core.hooksPath)" = ".githooks"
           test -f docs/brief.md
           test -z "$(git ls-files .agent-memory)"
-      - name: Build and test
-        run: |
-          echo "REPLACE the build and test commands in .github/workflows/ci.yml; a stub must not pass" >&2
-          exit 1
-      - name: Gates
-        run: |
-          echo "REPLACE with: bash scripts/gate.sh <name> <floor> <command that prints DENOMINATOR=n>" >&2
-          exit 1
+      - name: Tests (with their denominator)
+        run: bash scripts/gate.sh tests 1 bash scripts/verify.sh
+      - name: Build
+        run: bash scripts/pf-build.sh

@@ -1,6 +1,7 @@
 # Backup and its report (One project flow, CONTRACT 5.C, W28). One refuses a deploy request when no backup was reported in the last 24 hours,
 # so this runs every day and on demand. The kind of backup is the project's own promise in .pf/backup.json (db_dump, files or none_static);
-# it stays "unset" (and this job red) until the owner fills it in. A static site without data says none_static and says it honestly.
+# it stays "unset" until the owner fills it in: the daily run then prints a notice and reports nothing (so One keeps refusing a deploy), and a
+# run started by hand is red. A static site without data says none_static and says it honestly.
 # Actions are pinned by full commit sha (the version is the comment); update them by a reviewed pull request (docs/deploy.md).
 # Malayalam: ദിവസവും ബാക്കപ്പ് എടുത്ത് One-നെ അറിയിക്കുന്നു.
 name: backup
@@ -36,4 +37,7 @@ jobs:
           PF_DEPLOY_KEY: ${{ secrets.PF_DEPLOY_KEY }}
           PF_ONE_URL: ${{ vars.PF_ONE_URL }}
           PF_ONE_PATH_PREFIX: ${{ vars.PF_ONE_PATH_PREFIX || '/project' }}
-        run: python scripts/pf-report.py backup --config .pf/backup.json --hook scripts/pf-backup-run.sh --reference "workflow-run-$GITHUB_RUN_ID"
+        run: |
+          unset_ok=""
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ]; then unset_ok="--unset-ok"; fi
+          python scripts/pf-report.py backup --config .pf/backup.json --hook scripts/pf-backup-run.sh --reference "workflow-run-$GITHUB_RUN_ID" $unset_ok

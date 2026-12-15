@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Reports from the project repo to One, with a deploy key (CONTRACT 5.C). Run from the TRUSTED checkout only.
 
-  pf-report.py backup         --config .pf/backup.json [--hook scripts/pf-backup-run.sh] [--reference TEXT]
+  pf-report.py backup         --config .pf/backup.json [--hook scripts/pf-backup-run.sh] [--reference TEXT] [--unset-ok]
   pf-report.py review-heads   --repo-dir DIR --sha SHA            (prints how many accepted review heads the build contains)
   pf-report.py build-evidence --repo-dir DIR --sha SHA --run-id ID   (a FINISHED build run; the digest is computed from its artifact here)
   pf-report.py refused        --deploy-id ID --code CODE [--message TEXT]   (a refusal on the repo side, reported at once)
@@ -39,6 +39,16 @@ def run_backup_hook(hook, target, env, out):
         raise L.Refuse("backup_kind_invalid", "the backup command failed")
     refs = [ln[len("reference="):] for ln in (p.stdout or "").splitlines() if ln.startswith("reference=")]
     return refs[-1].strip() if refs else ""
+
+
+def backup_unset(path):
+    """True when the backup config says kind "unset" (the template's default: the owner has not promised a backup yet)."""
+    try:
+        with open(path, "rb") as f:
+            cfg = json.loads(f.read(1 << 16).decode("utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(cfg, dict) and cfg.get("kind") == "unset"
 
 
 def cmd_backup(args, env, out, one, now, sleep=time.sleep):
@@ -173,6 +183,7 @@ def run(argv, env=None, out=None, now=None, one=None, sleep=time.sleep):
     b.add_argument("--config", required=True)
     b.add_argument("--hook", default="")
     b.add_argument("--reference", default="")
+    b.add_argument("--unset-ok", action="store_true", help="the daily run: kind unset prints a notice and reports nothing (exit 0)")
     h = sub.add_parser("review-heads")
     h.add_argument("--repo-dir", required=True)
     h.add_argument("--sha", required=True)
@@ -196,6 +207,13 @@ def run(argv, env=None, out=None, now=None, one=None, sleep=time.sleep):
     args = p.parse_args(argv)
     env = dict(os.environ) if env is None else env
     out = out or L.Out()
+    if args.cmd == "backup" and args.unset_ok and backup_unset(args.config):
+        # Nothing is reported, so One has no backup of the target and keeps refusing a deploy request (backup_missing): the daily run is not
+        # red for a project that has not promised a backup yet, and nothing is loosened. A manual run (no --unset-ok) still refuses.
+        out.line("::notice::backup skipped: .pf/backup.json kind is unset, nothing was reported. Set the kind (db_dump, files or none_static) "
+                 "before the first deploy; One refuses a deploy until a backup is reported / ബാക്കപ്പ് തരം സജ്ജമാക്കിയിട്ടില്ല; ഒന്നും "
+                 "റിപ്പോർട്ട് ചെയ്തില്ല. ഡിപ്ലോയ്ക്ക് മുമ്പ് .pf/backup.json ൽ തരം സജ്ജമാക്കുക.")
+        return 0
     try:
         one = one or L.One(env, out)
         if args.cmd == "backup":
