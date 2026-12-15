@@ -38,3 +38,11 @@ test('toggleTask flips done on the matching task only, and back', () => {
   assert.equal(on[1].done, false);
   assert.equal(toggleTask(on, t[0].id)[0].done, false);
 });
+
+test('deleteTask removes the matching task only', () => {
+  const { addTask, deleteTask } = require('../app.js');
+  const t = addTask(addTask(addTask([], 'a'), 'b'), 'c');
+  const r = deleteTask(t, t[1].id);
+  assert.deepEqual(r.map((x) => x.text), ['a', 'c']);
+  assert.equal(deleteTask(t, 'nope').length, 3);
+});

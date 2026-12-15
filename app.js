@@ -11,7 +11,11 @@
     });
   }
 
-  var api = { addTask: addTask, toggleTask: toggleTask };
+  function deleteTask(tasks, id) {
+    return tasks.filter(function (t) { return t.id !== id; });
+  }
+
+  var api = { addTask: addTask, toggleTask: toggleTask, deleteTask: deleteTask };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
 
@@ -38,6 +42,16 @@
       if (t.done) li.className = 'done';
       li.appendChild(box);
       li.appendChild(span);
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'delete';
+      del.textContent = 'Delete';
+      del.setAttribute('aria-label', 'Delete: ' + t.text);
+      del.addEventListener('click', function () {
+        tasks = deleteTask(tasks, t.id);
+        render();
+      });
+      li.appendChild(del);
       list.appendChild(li);
     });
     note.hidden = tasks.length > 0;
