@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# pre-push: no push to a trunk branch and no branch deletion. Merge and deploy are human acts.
+set -u
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main|refs/heads/master|refs/heads/production)
+      echo "BLOCKED: pushing to ${remote_ref#refs/heads/} is a human act. Push a feature branch and open a pull request." >&2; exit 1 ;;
+  esac
+  if [ "$local_sha" = "$zero" ]; then
+    echo "BLOCKED: deleting remote ref $remote_ref is not allowed from a session." >&2; exit 1
+  fi
+done
+exit 0

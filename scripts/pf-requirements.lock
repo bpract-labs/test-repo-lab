@@ -1,0 +1,4 @@
+# Hash lock for scripts/pf-requirements.txt (cryptography and what it needs). NOT GENERATED YET: the deploy job refuses until it is.
+# The hashes must come from the package index on a machine with network access (owner step 6 in docs/deploy.md):
+#   pip install pip-tools && pip-compile --generate-hashes --allow-unsafe --strip-extras scripts/pf-requirements.txt -o scripts/pf-requirements.lock
+# Review the result in a pull request. Keep the cryptography version equal to scripts/pf-requirements.txt.

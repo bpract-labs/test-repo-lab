@@ -1,0 +1,5 @@
+{
+  "url": "https://example.invalid/health",
+  "expect_path": "build.sha",
+  "expect_value": "{sha}"
+}

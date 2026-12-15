@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# pre-commit: block secret-shaped files and strings (rules M-23, M-24).
+set -euo pipefail
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+fail=0
+while IFS= read -r f; do
+  base=$(basename "$f")
+  case "$base" in
+    *.example) ;;
+    .env|.env.*|*.pem|*.key|*.tfplan|notes.txt)
+      echo "BLOCKED: secret-shaped file staged: $f" >&2; fail=1;;
+  esac
+  case "$f" in
+    .agent-memory/*|secrets/*|*/secrets/*|.CONFIDENTIAL/*|*/.CONFIDENTIAL/*)
+      echo "BLOCKED: secret or memory directory staged: $f" >&2; fail=1;;
+    *google-services*.json|*GoogleService-Info*.plist|*firebase-adminsdk*.json|*gcp-sa.json)
+      echo "BLOCKED: service-account credential staged: $f" >&2; fail=1;;
+  esac
+done <<< "$staged"
+if git diff --cached -U0 | grep -E '^\+' | grep -qE 'AKIA[0-9A-Z]{16}|BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY|xox[baprs]-[0-9A-Za-z-]{10,}|sk-[A-Za-z0-9]{32,}|eyJhbGciOi[A-Za-z0-9_-]{40,}\.[A-Za-z0-9_-]{40,}'; then
+  echo "BLOCKED: staged content has a credential-shaped string (cloud key, private key, API token or JWT)." >&2
+  fail=1
+fi
+if [ "$fail" = 1 ]; then
+  echo "Secret hygiene hook refused this commit (M-23)." >&2
+  exit 1
+fi
+exit 0

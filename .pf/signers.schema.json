@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pf signers file (CONTRACT 5.B)",
+  "type": "object",
+  "required": ["v", "rp_id", "origin", "signers"],
+  "additionalProperties": false,
+  "properties": {
+    "v": {"const": 1},
+    "rp_id": {"type": "string", "description": "PF_PASSKEY_RP_ID of One; empty only while signers is empty"},
+    "origin": {"type": "string", "description": "PF_PASSKEY_ORIGIN of One; empty only while signers is empty"},
+    "require_signature": {"type": "boolean", "description": "true = a signature is always required, whatever any other setting says"},
+    "signers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["user_id", "credential_id", "alg", "public_key", "label"],
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {"type": "string", "description": "the person's user uuid in One"},
+          "credential_id": {"type": "string", "description": "base64url, no padding"},
+          "alg": {"enum": [-7, -8], "description": "-7 = ES256, -8 = EdDSA"},
+          "public_key": {"type": "string", "description": "SPKI DER, base64url, no padding"},
+          "label": {"type": "string"}
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+# CI stub, red on purpose until replaced. Replace the placeholder steps with the project's real build, tests and gates.
+# Every gate must print its denominator (see scripts/gate.sh).
+name: ci
+on:
+  pull_request:
+  push:
+    branches-ignore: [main, master, production]
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Rules and hygiene
+        run: |
+          bash scripts/preflight.sh
+          test "$(git config core.hooksPath)" = ".githooks"
+          test -f docs/brief.md
+          test -z "$(git ls-files .agent-memory)"
+      - name: Build and test
+        run: |
+          echo "REPLACE the build and test commands in .github/workflows/ci.yml; a stub must not pass" >&2
+          exit 1
+      - name: Gates
+        run: |
+          echo "REPLACE with: bash scripts/gate.sh <name> <floor> <command that prints DENOMINATOR=n>" >&2
+          exit 1

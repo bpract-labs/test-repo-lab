@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# commit-msg: no AI-authorship tells in commit messages (rule M-17).
+set -euo pipefail
+msg_file="$1"
+if grep -qiE 'co-authored-by:|generated with|(^|[^./a-z])claude|anthropic|chatgpt|copilot' "$msg_file"; then
+  echo "BLOCKED: commit message has a co-author trailer or an AI or tool name (M-17). Remove it." >&2
+  exit 1
+fi
+if grep -q '—' "$msg_file"; then
+  echo "BLOCKED: commit message has an em-dash (M-17). Use a hyphen or a colon." >&2
+  exit 1
+fi
+exit 0

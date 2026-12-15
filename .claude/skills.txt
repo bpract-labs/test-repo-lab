@@ -1,0 +1,6 @@
+# Skills this project expects. One per line, name then a short trigger.
+next-task       pull the next task from the project board and do it in this tree
+deploy-verify   after any deploy or merge that should be live, verify by effect
+prod-safe-db    before touching a production database
+decide          one decision that is costly to undo
+session-wrapup  close a session: board moved, honest done-versus-unverified note

@@ -1,0 +1,193 @@
+# Deploy and rollback (One project flow, CONTRACT 5.C). Started ONLY by One's workflow_dispatch on the default branch, after a person approved,
+# held to confirm and (when passkeys are on) signed. Thin on purpose: every real step is a script in scripts/, run from the TRUSTED
+# checkout of the default branch ("trusted/"). The commit being deployed ("src/") is only read, never executed.
+# Actions are pinned by full commit sha (the version is the comment); update them by a reviewed pull request (docs/deploy.md).
+# Malayalam: ഈ വർക്ക്ഫ്ലോ One മാത്രമേ ആരംഭിക്കൂ. ഒരാൾ അംഗീകരിച്ച ശേഷം മാത്രം.
+name: deploy
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: Commit to deploy (full sha)
+        required: true
+        type: string
+      approval_id:
+        description: Approval id in One
+        required: true
+        type: string
+      approval_row_hash:
+        description: Hash of the approval row in One
+        required: true
+        type: string
+      project_id:
+        description: Project id in One
+        required: true
+        type: string
+      deploy_id:
+        description: Deploy id in One (so a refusal before verify can be reported)
+        required: true
+        type: string
+
+concurrency:
+  group: pf-deploy
+  cancel-in-progress: false
+
+permissions: {}
+
+env:
+  PF_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+
+jobs:
+  # Steps 1 to 6: refuse unless everything checks out. Holds the deploy key (GitHub Environment pf-deploy, default branch only).
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: pf-deploy
+    permissions:
+      contents: write   # creates the tag pf-deployed-<approval_id>
+      actions: read     # lists and downloads the build artifact
+    outputs:
+      one_answered: ${{ steps.verify.outputs.one_answered }}
+      kind: ${{ steps.verify.outputs.kind }}
+      target: ${{ steps.verify.outputs.target }}
+      artifact_digest: ${{ steps.verify.outputs.artifact_digest }}
+    steps:
+      - name: Trusted checkout (default branch head)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Source checkout (the exact commit, read only)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ inputs.sha }}
+          path: src
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      # I38: this job holds the deploy key, so the install is by hash from the lock file (a changed or unlisted package is refused) and
+      # nothing else is fetched from a network by a third party action.
+      - name: Install the signature library (hash locked, scripts/pf-requirements.lock)
+        run: bash trusted/scripts/pf-install-deps.sh trusted/scripts/pf-requirements.lock
+      - name: Verify
+        id: verify
+        env:
+          PF_DEPLOY_KEY: ${{ secrets.PF_DEPLOY_KEY }}
+          PF_ONE_URL: ${{ vars.PF_ONE_URL }}
+          PF_ONE_PATH_PREFIX: ${{ vars.PF_ONE_PATH_PREFIX || '/project' }}
+          PF_REQUIRE_PASSKEY: ${{ vars.PF_REQUIRE_PASSKEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PF_SHA: ${{ inputs.sha }}
+          PF_APPROVAL_ID: ${{ inputs.approval_id }}
+          PF_APPROVAL_ROW_HASH: ${{ inputs.approval_row_hash }}
+          PF_PROJECT_ID: ${{ inputs.project_id }}
+          PF_DEPLOY_ID: ${{ inputs.deploy_id }}
+        run: |
+          python trusted/scripts/pf-deploy-verify.py verify --trusted trusted --src src \
+            --sha "$PF_SHA" --approval-id "$PF_APPROVAL_ID" --approval-row-hash "$PF_APPROVAL_ROW_HASH" \
+            --project-id "$PF_PROJECT_ID" --deploy-id "$PF_DEPLOY_ID" --out-dir "$RUNNER_TEMP/pf"
+      # I28, I41: when the check above refused BEFORE One answered verify, tell One at once (the code is from a closed list the script writes,
+      # never free text). The deploy id is a dispatch input, so it is known from the first step. After One answered verify a failure goes through
+      # the red live-check of the report job instead. A step before the check (the install, the checkout) that failed leaves the check SKIPPED, not
+      # failed: that is a refusal too (code config_invalid). It runs only while the job is failing (failure()), so it never masks the job's own failure.
+      # Best effort: its own failure never replaces the job's failure.
+      - name: Tell One this side refused
+        id: refused
+        if: ${{ failure() && (steps.verify.outcome == 'failure' || steps.verify.outcome == 'skipped') && steps.verify.outputs.one_answered != 'true' }}
+        continue-on-error: true
+        env:
+          PF_DEPLOY_KEY: ${{ secrets.PF_DEPLOY_KEY }}
+          PF_ONE_URL: ${{ vars.PF_ONE_URL }}
+          PF_ONE_PATH_PREFIX: ${{ vars.PF_ONE_PATH_PREFIX || '/project' }}
+          PF_DEPLOY_ID: ${{ inputs.deploy_id }}
+          PF_REFUSAL_CODE: ${{ steps.verify.outputs.refusal_code || (steps.verify.outcome == 'skipped' && 'config_invalid') || 'other' }}
+          PF_REFUSAL_REASON: ${{ steps.verify.outputs.refusal_reason || (steps.verify.outcome == 'skipped' && 'a step before the check failed, so the check did not run') || '' }}
+        run: |
+          python trusted/scripts/pf-report.py refused --deploy-id "$PF_DEPLOY_ID" --code "${PF_REFUSAL_CODE:-other}" --message "$PF_REFUSAL_REASON"
+
+  # Step 6: the deploy itself, in the GitHub Environment named like the target (its secrets are the host credentials). No deploy key here.
+  deploy:
+    needs: verify
+    # I38: a re-run of failed jobs would reuse the verify answer of the first attempt and ship an old approval again with nobody asking One.
+    # The job is skipped before it can read the host credentials; the rerun-refused job below says why.
+    if: ${{ github.run_attempt == 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: ${{ needs.verify.outputs.target }}
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Trusted checkout (default branch head)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Fetch the approved artifact (digest checked again here)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PF_ARTIFACT_DIGEST: ${{ needs.verify.outputs.artifact_digest }}
+        run: python trusted/scripts/pf-deploy-verify.py fetch --artifact-digest "$PF_ARTIFACT_DIGEST" --out-dir "$RUNNER_TEMP/pf"
+      - name: Apply
+        env:
+          PF_TARGET: ${{ needs.verify.outputs.target }}
+          PF_KIND: ${{ needs.verify.outputs.kind }}
+          PF_SHA: ${{ inputs.sha }}
+        run: bash trusted/scripts/pf-deploy-apply.sh "$RUNNER_TEMP/pf/site" "$PF_TARGET" "$PF_KIND" "$PF_SHA"
+
+  # I38: the plain message for a re-run. One refuses it too (deploy_verify_used); this makes the owner see why nothing shipped.
+  rerun-refused:
+    if: ${{ github.run_attempt != 1 }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse
+        run: |
+          echo "::error::A re-run never deploys. Nothing was shipped. Ask for a new deploy in One."
+          echo "Malayalam: വീണ്ടും ഓടിച്ചാൽ ഡിപ്ലോയ് നടക്കില്ല. One-ൽ പുതിയ ഡിപ്ലോയ് ആവശ്യപ്പെടുക."
+          exit 1
+
+  # Step 7: probe the live site by value and tell One. Runs also when an earlier job failed (after One answered verify), so One never waits for a dead run.
+  report:
+    needs: [verify, deploy]
+    # Only after One answered verify (before that the refused step told One), and never on a re-run (I38).
+    if: ${{ always() && github.run_attempt == 1 && needs.verify.outputs.one_answered == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: pf-deploy
+    permissions:
+      contents: read
+    steps:
+      - name: Trusted checkout (default branch head)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Probe and report
+        env:
+          PF_DEPLOY_KEY: ${{ secrets.PF_DEPLOY_KEY }}
+          PF_ONE_URL: ${{ vars.PF_ONE_URL }}
+          PF_ONE_PATH_PREFIX: ${{ vars.PF_ONE_PATH_PREFIX || '/project' }}
+          PF_DEPLOY_ID: ${{ inputs.deploy_id }}
+          PF_VERIFY_RESULT: ${{ needs.verify.result }}
+          PF_DEPLOY_RESULT: ${{ needs.deploy.result }}
+          PF_ARTIFACT_DIGEST: ${{ needs.verify.outputs.artifact_digest }}
+          PF_SHA: ${{ inputs.sha }}
+        run: |
+          python trusted/scripts/pf-report.py live-check --deploy-id "$PF_DEPLOY_ID" \
+            --verify-result "$PF_VERIFY_RESULT" --deploy-result "$PF_DEPLOY_RESULT" \
+            --probe-config trusted/.pf/probe.json --sha "$PF_SHA" --artifact-digest "$PF_ARTIFACT_DIGEST"

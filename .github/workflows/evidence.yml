@@ -1,0 +1,48 @@
+# Build evidence (One project flow, CONTRACT 5.C, I40). Starts when the build workflow has FINISHED on the default branch. A run that is still
+# in progress can never be attested (One requires it completed and successful), so the report cannot live inside the build run itself.
+# This workflow always runs from the DEFAULT branch (workflow_run takes its file and its secrets from there): trusted code, the only place the
+# deploy key is available for this report. The finished run is read as DATA: its artifact is downloaded into memory, size and shape checked and
+# hashed by scripts/pf-report.py. Nothing from that run is checked out, unpacked or executed here, and none of its text reaches a shell line
+# (it comes in through env only).
+# Malayalam: ബിൽഡ് തീർന്ന ശേഷം മാത്രം തെളിവ് അയയ്ക്കുന്നു.
+name: evidence
+on:
+  workflow_run:
+    workflows: ["build"]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  evidence:
+    # Only a successful push build of the default branch of THIS repository.
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.head_branch == github.event.repository.default_branch
+      && github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pf-deploy
+    permissions:
+      contents: read
+      actions: read     # lists and downloads the artifact of the finished run
+    steps:
+      - name: Trusted checkout (default branch head, history for the ancestry proof)
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: Report build evidence
+        env:
+          PF_DEPLOY_KEY: ${{ secrets.PF_DEPLOY_KEY }}
+          PF_ONE_URL: ${{ vars.PF_ONE_URL }}
+          PF_ONE_PATH_PREFIX: ${{ vars.PF_ONE_PATH_PREFIX || '/project' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PF_RUN_ID: ${{ github.event.workflow_run.id }}
+          PF_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python scripts/pf-report.py build-evidence --repo-dir . --sha "$PF_HEAD_SHA" --run-id "$PF_RUN_ID"

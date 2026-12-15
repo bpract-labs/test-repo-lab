@@ -1,0 +1,25 @@
+# secret-hygiene block (managed; do not edit by hand)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.tfplan
+secrets/
+.CONFIDENTIAL/
+**/google-services*.json
+**/GoogleService-Info*.plist
+**/*firebase-adminsdk*.json
+**/gcp-sa.json
+notes.txt
+# agent memory never reaches a remote
+.agent-memory/
+AGENT_NOTES.md
+tmp-agent-backups-before-edit/
+tmp/
+.DS_Store
+# worktrees live inside the repo
+.worktrees/
+.claude/worktrees/
+.claude/settings.local.json
+# end secret-hygiene block

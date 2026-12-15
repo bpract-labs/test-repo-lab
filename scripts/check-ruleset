@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+"""Fails the project setup when the repository is not protected the way the One project flow needs (CONTRACT 5.C, 15.1 item 7).
+
+  scripts/project-flow/check-ruleset OWNER/REPO [--default-branch main]        reads the repository with `gh api` (read only)
+  scripts/project-flow/check-ruleset --rulesets FILE --environment FILE --policies FILE --environments FILE --codeowners FILE [--default-branch main]    offline, from saved answers
+
+FILE of --rulesets is a JSON list of full ruleset objects (the answers of GET /repos/OWNER/REPO/rulesets/ID); --environment is the answer
+of GET /repos/OWNER/REPO/environments/pf-deploy; --policies is the answer of GET /repos/OWNER/REPO/environments/pf-deploy/deployment-branch-policies (a missing one fails check 9); --environments is a JSON object {"production": {"environment": <GET .../environments/production>, "policies": <its deployment-branch-policies answer>}, "staging": {...}} (a missing one fails checks 10 and 11); --codeowners is the CODEOWNERS text. Python standard library only; it never writes.
+Prints "N of N checks passed" (N is always 13: an empty answer is a failure, not a pass) and exits 0 only when all pass.
+
+The same file is shipped in the project template as scripts/check-ruleset (a test keeps the two byte-equal).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+
+CHECKS = (
+    "branch ruleset exists, is active and targets the default branch",
+    "branch ruleset has no bypass actor (the App and admins included)",
+    "branch ruleset requires a pull request (no direct push)",
+    "pull request needs code owner review and at least one approval",
+    "approvals are dismissed on a new push and the last push needs approval",
+    "branch ruleset blocks force push and deletion",
+    "tag ruleset protects pf-deployed-* from deletion and moving, no bypass actor",
+    "environment pf-deploy exists",
+    "environment pf-deploy is limited to exactly the default branch (one policy, no wildcard)",
+    "environments production and staging exist (they hold the host credentials)",
+    "environments production and staging are limited to exactly the default branch (one policy, no wildcard)",
+    "CODEOWNERS exists and has no placeholder owner",
+    "CODEOWNERS covers .pf/, .github/, scripts/, migrations/ and the lockfiles",
+)
+
+
+def gh_api(path, raw=False):
+    cmd = ["gh", "api", path]
+    if raw:
+        cmd = ["gh", "api", "-H", "Accept: application/vnd.github.raw", path]
+    p = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+    if p.returncode != 0:
+        return None
+    return p.stdout if raw else json.loads(p.stdout)
+
+
+def load_live(repo):
+    listing = gh_api("repos/%s/rulesets" % repo) or []
+    rulesets = []
+    for r in listing:
+        full = gh_api("repos/%s/rulesets/%s" % (repo, r.get("id")))
+        if full:
+            rulesets.append(full)
+    return (rulesets, gh_api("repos/%s/environments/pf-deploy" % repo), gh_api("repos/%s/environments/pf-deploy/deployment-branch-policies" % repo),
+            gh_api("repos/%s/contents/CODEOWNERS" % repo, raw=True), load_host_environments(repo))
+
+
+HOST_ENVIRONMENTS = ("production", "staging")
+
+
+def load_host_environments(repo):
+    return {n: {"environment": gh_api("repos/%s/environments/%s" % (repo, n)),
+                "policies": gh_api("repos/%s/environments/%s/deployment-branch-policies" % (repo, n))} for n in HOST_ENVIRONMENTS}
+
+
+def _limited_to_default(environment, policies, name, default_branch):
+    """The environment `name` exists, has custom branch policies, and exactly one: the default branch (no wildcard)."""
+    if not (isinstance(environment, dict) and environment.get("name") == name):
+        return False
+    pol = environment.get("deployment_branch_policy")
+    plist = _policy_list(policies)
+    only_default = bool(plist) and len(plist) == 1 and isinstance(plist[0], dict) and plist[0].get("name") == default_branch \
+        and plist[0].get("type", "branch") == "branch" and not any(c in default_branch for c in "*?[")
+    return isinstance(pol, dict) and pol.get("custom_branch_policies") is True and only_default
+
+
+def _rules(rs, kind):
+    return [r for r in rs.get("rules", []) if isinstance(r, dict) and r.get("type") == kind]
+
+
+def _includes(rs):
+    cond = (rs.get("conditions") or {}).get("ref_name") or {}
+    return list(cond.get("include") or []), list(cond.get("exclude") or [])
+
+
+def _glob(text, pattern):
+    return re.fullmatch(".*".join(re.escape(p) for p in pattern.split("*")), text) is not None
+
+
+def _excludes(rs, ref):
+    """True when the ruleset's exclude list takes `ref` (a full ref name) out of its scope."""
+    for e in _includes(rs)[1]:
+        if e == "~ALL" or (e == "~DEFAULT_BRANCH" and ref.startswith("refs/heads/")) or _glob(ref, e):
+            return True
+    return False
+
+
+def _policy_list(policies):
+    if isinstance(policies, dict):
+        policies = policies.get("branch_policies")
+    return policies if isinstance(policies, list) else None
+
+
+def _owned(lines, name, is_dir):
+    """CODEOWNERS: the LAST line that matches decides; it must name an owner. A catch-all line (`*`) matches everything."""
+    covered = False
+    for ln in lines:
+        parts = ln.split()
+        pat = parts[0].lstrip("/")
+        for tail in ("/**", "/*"):
+            if pat.endswith(tail):
+                pat = pat[:-len(tail)]
+        if pat.startswith("**/"):
+            pat = pat[3:]
+        pat = pat.rstrip("/")
+        if parts[0] in ("*", "**", "/*", "/**") or pat == name.rstrip("/"):
+            covered = any("@" in o for o in parts[1:])
+    return covered
+
+
+def evaluate(rulesets, environment, codeowners, default_branch="main", policies=None, environments=None):
+    """-> list of (name, passed, detail), always len(CHECKS) entries."""
+    rulesets = [r for r in (rulesets or []) if isinstance(r, dict)]
+    branch = [r for r in rulesets if r.get("target") == "branch" and r.get("enforcement") == "active"
+              and any(i in ("~DEFAULT_BRANCH", "refs/heads/" + default_branch, "~ALL") for i in _includes(r)[0])
+              and not _excludes(r, "refs/heads/" + default_branch)]
+    tag = [r for r in rulesets if r.get("target") == "tag" and r.get("enforcement") == "active"
+           and any(i in ("refs/tags/pf-deployed-*", "refs/tags/**", "~ALL") for i in _includes(r)[0])
+           and not _excludes(r, "refs/tags/pf-deployed-x")]
+    res = []
+
+    def add(i, ok, detail=""):
+        res.append((CHECKS[i], bool(ok), detail))
+
+    add(0, branch, "no active branch ruleset for the default branch (or it excludes the default branch)" if not branch else "")
+    add(1, branch and all(not r.get("bypass_actors") for r in branch), "bypass actors present" if branch else "no ruleset")
+    prs = [x for r in branch for x in _rules(r, "pull_request")]
+    add(2, prs, "no pull_request rule")
+    params = [x.get("parameters") or {} for x in prs]
+    add(3, params and any(p.get("require_code_owner_review") is True and int(p.get("required_approving_review_count") or 0) >= 1 for p in params),
+        "code owner review or approval count missing")
+    add(4, params and any(p.get("dismiss_stale_reviews_on_push") is True and p.get("require_last_push_approval") is True for p in params),
+        "stale review dismissal or last push approval missing")
+    add(5, branch and any(_rules(r, "non_fast_forward") for r in branch) and any(_rules(r, "deletion") for r in branch),
+        "non_fast_forward or deletion rule missing")
+    add(6, tag and any(_rules(r, "deletion") and _rules(r, "update") for r in tag) and all(not r.get("bypass_actors") for r in tag),
+        "no tag ruleset with deletion and update, or it has a bypass actor")
+    env_ok = isinstance(environment, dict) and environment.get("name") == "pf-deploy"
+    add(7, env_ok, "environment pf-deploy not found")
+    add(8, _limited_to_default(environment, policies, "pf-deploy", default_branch),
+        "the environment must have custom branch policies with exactly one policy, the default branch (a * or a second policy hands the key to branch code)")
+    hosts = environments if isinstance(environments, dict) else {}
+
+    def host(n):
+        return hosts.get(n) if isinstance(hosts.get(n), dict) else {}
+
+    add(9, all(isinstance(host(n).get("environment"), dict) and host(n)["environment"].get("name") == n for n in HOST_ENVIRONMENTS),
+        "environment production or staging not found (the host credentials live there)")
+    add(10, all(_limited_to_default(host(n).get("environment"), host(n).get("policies"), n, default_branch) for n in HOST_ENVIRONMENTS),
+        "production and staging need custom branch policies with exactly one policy, the default branch (a workflow on any other branch could read the host credentials)")
+    text = codeowners if isinstance(codeowners, str) else ""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")]
+    add(11, lines and "PLACEHOLDER" not in text.upper(), "CODEOWNERS missing or still has the placeholder owner")
+    wanted = ((".pf/", True), (".github/", True), ("scripts/", True), ("migrations/", True),
+              ("package-lock.json", False), ("pnpm-lock.yaml", False), ("yarn.lock", False))
+    add(12, lines and all(_owned(lines, n, d) for n, d in wanted), "a protected path (.pf/, .github/, scripts/, migrations/, a lockfile) has no owner line")
+    return res
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="check-ruleset")
+    ap.add_argument("repo", nargs="?")
+    ap.add_argument("--default-branch", default="main")
+    ap.add_argument("--rulesets")
+    ap.add_argument("--environment")
+    ap.add_argument("--policies")
+    ap.add_argument("--environments")
+    ap.add_argument("--codeowners")
+    a = ap.parse_args(argv)
+    if a.rulesets:
+        with open(a.rulesets, encoding="utf-8") as f:
+            rulesets = json.load(f)
+        environment = json.load(open(a.environment, encoding="utf-8")) if a.environment else None
+        policies = json.load(open(a.policies, encoding="utf-8")) if a.policies else None
+        environments = json.load(open(a.environments, encoding="utf-8")) if a.environments else None
+        codeowners = open(a.codeowners, encoding="utf-8").read() if a.codeowners else None
+    elif a.repo and re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", a.repo):
+        rulesets, environment, policies, codeowners, environments = load_live(a.repo)
+    else:
+        ap.error("give OWNER/REPO or --rulesets FILE")
+        return 2
+    results = evaluate(rulesets, environment, codeowners, a.default_branch, policies, environments)
+    passed = 0
+    for i, (name, ok, detail) in enumerate(results, 1):
+        print("%s %2d. %s%s" % ("ok  " if ok else "FAIL", i, name, "" if ok else " (%s)" % detail))
+        passed += 1 if ok else 0
+    total = len(results)
+    print("%d of %d checks passed" % (passed, total))
+    if passed != total or total != len(CHECKS):
+        print("RESULT: FAIL (the repository is not protected as the flow needs; see docs/deploy.md)", file=sys.stderr)
+        return 1
+    print("RESULT: PASS")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
