@@ -9,3 +9,6 @@ h1 { font-size: 1.5rem; margin: 8px 0 16px; }
 #empty-note { color: #666; margin-top: 16px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 #task-list li { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 8px; }
+#task-list li { display: flex; align-items: center; gap: 12px; }
+#task-list input[type=checkbox] { width: 24px; height: 24px; flex: none; }
+#task-list li.done span { text-decoration: line-through; color: #888; }

@@ -29,3 +29,12 @@ test('addTask adds a trimmed task and ignores empty ones', () => {
   assert.equal(addTask(one, '   ').length, 1);
   assert.equal(addTask(one, '').length, 1);
 });
+
+test('toggleTask flips done on the matching task only, and back', () => {
+  const { addTask, toggleTask } = require('../app.js');
+  let t = addTask(addTask([], 'a'), 'b');
+  const on = toggleTask(t, t[0].id);
+  assert.equal(on[0].done, true);
+  assert.equal(on[1].done, false);
+  assert.equal(toggleTask(on, t[0].id)[0].done, false);
+});

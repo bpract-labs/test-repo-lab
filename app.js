@@ -5,7 +5,13 @@
     return tasks.concat([{ id: Date.now() + '-' + tasks.length, text: clean, done: false }]);
   }
 
-  var api = { addTask: addTask };
+  function toggleTask(tasks, id) {
+    return tasks.map(function (t) {
+      return t.id === id ? { id: t.id, text: t.text, done: !t.done } : t;
+    });
+  }
+
+  var api = { addTask: addTask, toggleTask: toggleTask };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (typeof document === 'undefined') return;
 
@@ -19,7 +25,19 @@
     list.textContent = '';
     tasks.forEach(function (t) {
       var li = document.createElement('li');
-      li.textContent = t.text;
+      var box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = t.done;
+      box.setAttribute('aria-label', 'Done: ' + t.text);
+      box.addEventListener('change', function () {
+        tasks = toggleTask(tasks, t.id);
+        render();
+      });
+      var span = document.createElement('span');
+      span.textContent = t.text;
+      if (t.done) li.className = 'done';
+      li.appendChild(box);
+      li.appendChild(span);
       list.appendChild(li);
     });
     note.hidden = tasks.length > 0;
