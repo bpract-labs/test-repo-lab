@@ -61,3 +61,10 @@ test('parseTasks returns an empty list for missing or broken data', () => {
   assert.deepEqual(parseTasks('{"a":1}'), []);
   assert.deepEqual(parseTasks('[{"id":1},{"id":"x","text":"ok","done":true}]'), [{ id: 'x', text: 'ok', done: true }]);
 });
+
+test('styles keep buttons easy to tap and text readable on a phone', () => {
+  const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+  assert.match(css, /\.delete\s*\{[^}]*min-height:\s*44px/);
+  assert.match(css, /#add-button\s*\{[^}]*min-height:\s*48px/);
+  assert.match(css, /body\s*\{[^}]*font-size:\s*1\.125rem/);
+});

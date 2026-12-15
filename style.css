@@ -13,3 +13,12 @@ h1 { font-size: 1.5rem; margin: 8px 0 16px; }
 #task-list input[type=checkbox] { width: 24px; height: 24px; flex: none; }
 #task-list li.done span { text-decoration: line-through; color: #888; }
 .delete { font-size: 1rem; padding: 8px 12px; margin-left: 8px; border: 0; border-radius: 8px; background: #dc2626; color: #fff; }
+/* Phone polish: tap targets of at least 44px, readable text, long words wrap */
+body { font-size: 1.125rem; line-height: 1.4; }
+#task-input { min-height: 48px; }
+#add-button { min-height: 48px; min-width: 64px; }
+#task-list li { min-height: 56px; }
+#task-list li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#task-list input[type=checkbox] { width: 32px; height: 32px; }
+.delete { min-height: 44px; min-width: 44px; margin-left: 0; }
+#empty-note { color: #555; }
