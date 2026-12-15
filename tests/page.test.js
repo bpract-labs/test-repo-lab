@@ -46,3 +46,18 @@ test('deleteTask removes the matching task only', () => {
   assert.deepEqual(r.map((x) => x.text), ['a', 'c']);
   assert.equal(deleteTask(t, 'nope').length, 3);
 });
+
+test('tasks survive a save and load round trip', () => {
+  const { addTask, toggleTask, parseTasks, serializeTasks } = require('../app.js');
+  let t = addTask(addTask([], 'a'), 'b');
+  t = toggleTask(t, t[0].id);
+  assert.deepEqual(parseTasks(serializeTasks(t)), t);
+});
+
+test('parseTasks returns an empty list for missing or broken data', () => {
+  const { parseTasks } = require('../app.js');
+  assert.deepEqual(parseTasks(null), []);
+  assert.deepEqual(parseTasks('{oops'), []);
+  assert.deepEqual(parseTasks('{"a":1}'), []);
+  assert.deepEqual(parseTasks('[{"id":1},{"id":"x","text":"ok","done":true}]'), [{ id: 'x', text: 'ok', done: true }]);
+});
