@@ -8,3 +8,4 @@ h1 { font-size: 1.5rem; margin: 8px 0 16px; }
 #task-list { list-style: none; padding: 0; margin: 16px 0 0; }
 #empty-note { color: #666; margin-top: 16px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+#task-list li { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 8px; }

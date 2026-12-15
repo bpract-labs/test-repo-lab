@@ -15,3 +15,17 @@ test('page has a title, input, Add button and empty note', () => {
   assert.match(html, /<button[^>]*>Add<\/button>/);
   assert.match(html, /<p id="empty-note">No tasks yet\.<\/p>/);
 });
+
+test('page loads the app script', () => {
+  assert.match(html, /<script src="app\.js"><\/script>/);
+});
+
+test('addTask adds a trimmed task and ignores empty ones', () => {
+  const { addTask } = require('../app.js');
+  const one = addTask([], '  Buy milk  ');
+  assert.equal(one.length, 1);
+  assert.equal(one[0].text, 'Buy milk');
+  assert.equal(one[0].done, false);
+  assert.equal(addTask(one, '   ').length, 1);
+  assert.equal(addTask(one, '').length, 1);
+});
