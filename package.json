@@ -1,0 +1,6 @@
+{
+  "name": "todo-app",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": { "test": "node --test tests/page.test.js" }
+}
